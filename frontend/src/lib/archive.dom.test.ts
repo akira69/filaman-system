@@ -58,7 +58,14 @@ it('renders rows safely, debounces search and applies group filters on top of th
   expect(document.querySelector('#kpi-spent-hint')!.textContent).toContain('1')
   expect(document.querySelector('#ar-top-list')!.textContent).toContain(i18n.t('archive.topNoStock'))
   expect(document.querySelector('#ar-top-list a')!.getAttribute('href')).toBe('/filaments/2')
-  expect(Array.from(document.querySelectorAll('#ar-period option')).map(o => (o as HTMLOptionElement).value)).toEqual(['all', 'this_year', 'year:2025', 'custom', 'unknown'])
+  document.querySelector<HTMLButtonElement>('th.col-archived .fm-header-filter-trigger')!.click()
+  const datePresets = [...document.querySelectorAll<HTMLButtonElement>('.fm-header-filter-panel.open [data-filter-preset]')]
+  expect(datePresets.map(button => button.textContent)).toEqual([
+    i18n.t('archive.periodAll'), i18n.t('archive.periodThisYear'), '2025', i18n.t('archive.periodUnknown'),
+  ])
+  datePresets[2].click()
+  await vi.waitFor(() => expect(calls.at(-1)!.searchParams.get('year')).toBe('2025'))
+  expect(calls.at(-1)!.searchParams.has('filters')).toBe(false)
 
   const search = document.querySelector<HTMLInputElement>('#filter-search')!
   const before = calls.length
@@ -78,6 +85,19 @@ it('renders rows safely, debounces search and applies group filters on top of th
   await vi.waitFor(() => expect(calls.at(-1)!.searchParams.get('year')).toBe('2025'))
   expect(calls.at(-1)!.searchParams.get('search')).toBe('plat')
   expect(calls.at(-1)!.searchParams.has('group_by')).toBe(false)
+  expect(calls.at(-1)!.searchParams.has('filters')).toBe(false)
+
+  document.querySelector<HTMLButtonElement>('th.col-archived .fm-header-filter-trigger')!.click()
+  const datePanel = document.querySelector('.fm-header-filter-panel.open')!
+  const from = datePanel.querySelector<HTMLInputElement>('input[type="date"]')!
+  from.value = '2025-02-01'
+  from.dispatchEvent(new Event('input', { bubbles: true }))
+  datePanel.querySelector<HTMLButtonElement>('.fm-header-filter-action')!.click()
+  await vi.waitFor(() => expect(JSON.parse(calls.at(-1)!.searchParams.get('filters')!)).toMatchObject({
+    archived_at: { type: 'date', operator: 'between', value: '2025-02-01', valueTo: '2025-12-31' },
+  }))
+  expect(calls.at(-1)!.searchParams.has('year')).toBe(false)
+  expect(calls.at(-1)!.searchParams.get('timezone_name')).toBe(Intl.DateTimeFormat().resolvedOptions().timeZone)
 
   const clear = document.querySelector<HTMLButtonElement>('#filter-clear')!
   expect(clear.classList.contains('fm-filter-reset')).toBe(true)

@@ -1956,3 +1956,36 @@ async def test_color_detail_counts_distinct_filaments_and_preserves_legacy_list(
     missing = await client.get('/api/v1/colors/2147483647')
     assert missing.status_code == 404
     assert missing.json()['detail']['code'] == 'not_found'
+
+
+@pytest.mark.asyncio
+async def test_color_inventory_counts_match_prefiltered_lists(auth_client, db_session):
+    client, _ = auth_client
+    maker = await _create_manufacturer(db_session)
+    shared = await _create_color(db_session, name="Used")
+    unused = await _create_color(db_session, name="Unused")
+    first = await _create_filament(db_session, maker.id, designation="First")
+    second = await _create_filament(db_session, maker.id, designation="Second")
+    db_session.add_all([
+        FilamentColor(filament_id=first.id, color_id=shared.id, position=1),
+        FilamentColor(filament_id=first.id, color_id=shared.id, position=2),
+        FilamentColor(filament_id=second.id, color_id=shared.id, position=1),
+    ])
+    active = await _get_status(db_session, "opened")
+    archived = await _get_status(db_session, "archived")
+    await _create_spool(db_session, first.id, active.id)
+    await _create_spool(db_session, first.id, active.id)
+    await _create_spool(db_session, second.id, active.id)
+    await _create_spool(db_session, first.id, archived.id)
+
+    legacy = (await client.get("/api/v1/colors")).json()["items"]
+    assert all("filament_count" not in color and "spool_count" not in color for color in legacy)
+    listed = (await client.get("/api/v1/colors", params={"include_inventory_counts": True})).json()["items"]
+    counts = {color["id"]: color for color in listed}
+    assert counts[shared.id]["usage_count"] == 3
+    assert counts[shared.id]["filament_count"] == 2
+    assert counts[shared.id]["spool_count"] == 3
+    assert counts[unused.id]["filament_count"] == counts[unused.id]["spool_count"] == 0
+    for path, count_key in (("filaments", "filament_count"), ("spools", "spool_count")):
+        filtered = (await client.get(f"/api/v1/{path}", params={"color_id": shared.id})).json()
+        assert filtered["total"] == counts[shared.id][count_key]

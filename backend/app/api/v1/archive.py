@@ -20,6 +20,10 @@ from app.models import (
     SpoolStatus,
 )
 from app.services.color_search import filament_color_filter, filament_has_named_color
+from app.services.spool_event_filters import (
+    spool_event_filter_conditions,
+    spool_event_text_normalizer,
+)
 
 router = APIRouter(prefix="/archive", tags=["archive"])
 
@@ -253,6 +257,8 @@ async def get_archive(
     color_id: Annotated[list[int] | None, Query()] = None,
     color_unassigned: bool = False,
     include_color_options: bool = False,
+    filters: str | None = Query(None, max_length=10000),
+    timezone_name: str = Query("UTC", max_length=100),
     year: str | None = Query(None, max_length=10),
     search: str | None = Query(None, max_length=200),
     sort_by: Literal[
@@ -283,6 +289,18 @@ async def get_archive(
     color_condition = filament_color_filter(color_name, color_unassigned, db.get_bind().dialect.name, color_ids=color_id)
     if color_condition is not None:
         conditions.append(color_condition)
+    if filters:
+        columns = {
+            "filament": (Filament.designation, "text"),
+            "lot": (Spool.lot_number, "text"),
+            "archived_at": (Spool.archived_at, "date"),
+            "purchase_price": (Spool.purchase_price, "number"),
+            "consumed_weight_g": (case((consumption.c.spool_id.is_not(None), consumed)), "number"),
+        }
+        conditions.extend(spool_event_filter_conditions(
+            filters, columns, timezone_name, await spool_event_text_normalizer(db),
+            detail="Invalid Archive column filters",
+        ))
 
     # --- summary over ALL filtered spools ---
     summary_row = (

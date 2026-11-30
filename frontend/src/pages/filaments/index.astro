@@ -123,11 +123,12 @@ const { compactPicker = false } = Astro.props
           <th data-i18n="spools.spoolMaterial" class="col-spool_material">Spool material</th>
           <th data-i18n="filaments.colFdbLink" class="col-fdb_link">FilaMan-DB</th>
           <th data-i18n="filaments.colFdbContrib" class="col-fdb_contrib">Submission</th>
+          {!compactPicker && <th data-column-actions data-i18n="common.actions" class="col-actions">Actions</th>}
         </tr>
       </thead>
       <tbody id="filaments-table">
         <tr>
-          <td colspan="35" style="text-align: center; color: var(--text-muted);" data-i18n="common.loading">Loading...</td>
+          <td colspan={compactPicker ? 35 : 36} style="text-align: center; color: var(--text-muted);" data-i18n="common.loading">Loading...</td>
         </tr>
       </tbody>
     </table>
@@ -173,6 +174,8 @@ const { compactPicker = false } = Astro.props
     import { colorFilterParams, fetchAllPages } from '../../lib/api'
     import { colorFilterFromIds } from '../../lib/color-library-links'
     import { cachedFetch, CACHE_KEYS, invalidateCache } from '../../lib/cache'
+    import { getMe, hasPermission } from '../../lib/auth'
+    import { tableAction } from '../../lib/table-actions'
     import { initColumnPicker, type ColumnGroup } from '../../lib/column-picker'
     import { columnClassName, createSortableColumnHeader } from '../../lib/column-key'
     import { initColumnReorder } from '../../lib/column-reorder'
@@ -201,7 +204,7 @@ const { compactPicker = false } = Astro.props
     import type { AppDialogs } from '../../lib/form-dialog'
     import { mountPanel } from '../../lib/panel-navigation'
     import { openBulkMatchDialog } from '../../lib/filamentdb-bulk-match'
-    import { ensureFdbTooltip, fetchContributionsFresh, loadContribContext, fetchLinkIssues, protectionOf, type LinkIssue, fdbLinkCell, fdbContribCell, fdbFilterValues, fdbContribFilterValues, type ContribRef } from '../../lib/filamentdb-contrib'
+    import { ensureFdbTooltip, fetchContributionsFresh, loadContribContext, fetchLinkIssues, protectionOf, type LinkIssue, fdbLinkCell, fdbContribCell, fdbFilterValues, fdbContribFilterValues, type ContribRef, isFdbLinked, openContributeDialog, rowSendMode, sendButtonLabel } from '../../lib/filamentdb-contrib'
     import { openBulkSendDialog } from '../../lib/filamentdb-bulk'
     import { mountConnectBanner } from '../../lib/filamentdb-connect-banner'
 
@@ -252,6 +255,7 @@ const { compactPicker = false } = Astro.props
     const sortStorageKey = `filaman-sort-${storageScope}`
     const selectedFilamentIds = new Set<number>()
     const filamentContribEntries = new Map<number, ContribRef>()
+    let filamentContribReady = false
     let filamentLinkIssues = new Map<number, LinkIssue>()
     const selectedPickerFilaments = new Map<number, Pick<Filament, 'id' | 'manufacturer_id' | 'designation' | 'material_type' | 'record_token'>>()
 
@@ -304,6 +308,9 @@ const { compactPicker = false } = Astro.props
     }
     const filterManufacturerId = urlParams.get('manufacturer_id')
     const selectForSpool = !compactPicker && urlParams.get('select_for_spool') === '1'
+    const showRowActions = !compactPicker && !selectForSpool
+    const filamentColumnCount = showRowActions ? 36 : 35
+    if (selectForSpool) document.querySelector('th[data-column-actions]')?.remove()
     if (!selectForSpool) void mountConnectBanner(document.getElementById('fdb-connect-banner'), panelSignal)
     const createFilamentHref = selectForSpool ? '/filaments/new?create_spool=1' : '/filaments/new'
     if (selectForSpool) {
@@ -473,6 +480,7 @@ const { compactPicker = false } = Astro.props
     function applyUrlColorFilter(colors: Array<{ value: string; color_stops?: { id: number }[] }>) {
       const ids = urlParams.getAll('color_id')
       if (!ids.length) return
+      urlParams.delete('color_id')
       const filter = colorFilterFromIds(ids, colors)
       if (filter) {
         columnFilters.colors = filter
@@ -521,6 +529,7 @@ const { compactPicker = false } = Astro.props
       } catch (e) {
         if (isAbortError(e)) return
         filHeaderFilters?.setOptions('colors', [])
+        applyUrlColorFilter([])
         console.error('Failed to populate filter dropdowns:', e)
       }
     }
@@ -587,7 +596,7 @@ const { compactPicker = false } = Astro.props
         console.error('Failed to load filaments:', error)
         document.getElementById('filaments-table')!.innerHTML = `
           <tr>
-            <td colspan="35" style="text-align: center; color: var(--error-text);">${t('filaments.failedLoad')}</td>
+            <td colspan="${filamentColumnCount}" style="text-align: center; color: var(--error-text);">${t('filaments.failedLoad')}</td>
           </tr>
         `
         updateBulkBar()
@@ -611,7 +620,7 @@ const { compactPicker = false } = Astro.props
         const hasFilters = search || Object.entries(columnFilters).some(([key, value]) => isEffectiveColumnFilterActive(key, value))
         tbody.innerHTML = `
           <tr>
-            <td colspan="35" style="text-align: center; color: var(--text-muted);">
+            <td colspan="${filamentColumnCount}" style="text-align: center; color: var(--text-muted);">
               ${hasFilters ? t('filaments.noResults') : t('filaments.noFilaments')} ${hasFilters || compactPicker ? '' : `<a href="${createFilamentHref}" style="color: var(--accent);">${t('filaments.addOne')}</a>.`}
             </td>
           </tr>
@@ -625,12 +634,22 @@ const { compactPicker = false } = Astro.props
       filReorder.applyOrder()
     }
 
+    function filamentSendAction(f: Filament): string {
+      if (!fdbCanContribute || !filamentContribReady) return ''
+      const entry = filamentContribEntries.get(f.id)
+      const linked = isFdbLinked(f.custom_fields)
+      // shortcut: linked rows use known changes until sendability can be checked in bulk.
+      if (linked && !entry?.changed) return ''
+      const mode = rowSendMode('filament', f.custom_fields, entry, filamentLinkIssues.get(f.id), protectionOf('filament', f))
+      return mode ? tableAction('fdb-send', { id: f.id }, { title: sendButtonLabel(linked ? 'update' : mode) }) : ''
+    }
+
     function renderFilamentRow(f: Filament): string {
       const currency = f.price_currency || getCurrency()
       const href = selectForSpool ? `/spools/new?filament_id=${f.id}` : `/filaments/${f.id}`
       const selectionLabel = escapeHtml(`${t('common.select')}: ${f.manufacturer?.name || ''} ${f.material_type || ''} ${f.designation || ''}`)
       return `
-        <tr data-filament-row="${f.id}" class="${selectedFilamentIds.has(f.id) ? 'bulk-selected' : ''}" ${compactPicker ? '' : `style="cursor: pointer;" onclick="window.location='${href}'"`}>
+        <tr data-filament-row="${f.id}" class="${selectedFilamentIds.has(f.id) ? 'bulk-selected' : ''}" ${compactPicker ? '' : `style="cursor: pointer;" onclick="if (!event.target.closest('[data-column-actions]')) window.location='${href}'"`}>
           <td style="padding: 12px; text-align: center;" onclick="event.stopPropagation()">${selectForSpool
             ? `<a href="${href}" class="filament-spool-select" aria-label="${selectionLabel}" title="${selectionLabel}"><svg width="28" height="28" aria-hidden="true"><use href="/icons.svg?v=2#icon-status" /></svg></a>`
             : `<input type="checkbox" class="fm-checkbox bulk-checkbox" data-filament-id="${f.id}" aria-label="${selectionLabel}" ${selectedFilamentIds.has(f.id) ? 'checked' : ''} />`}</td>
@@ -678,6 +697,11 @@ const { compactPicker = false } = Astro.props
             const key = `cf_${field.key}`
             return `<td class="${escapeHtml(columnClassName(key))}" data-column-key="${escapeHtml(encodeURIComponent(key))}" style="padding: 12px; color: var(--text-muted);">${renderExtraFieldColumn(field, value)}</td>`
           }).join('')}
+          ${showRowActions ? `<td class="col-actions" data-column-actions><span class="fm-row-actions">
+            ${canEditFilament ? tableAction('edit', {}, { href: `/filaments/${f.id}?edit=1` }) : ''}
+            <span data-filament-fdb-action>${filamentSendAction(f)}</span>
+            ${canDeleteFilament ? tableAction('delete', { id: f.id }) : ''}
+          </span></td>` : ''}
         </tr>
       `
     }
@@ -690,7 +714,7 @@ const { compactPicker = false } = Astro.props
         const hasFilters = search || Object.entries(columnFilters).some(([key, value]) => isEffectiveColumnFilterActive(key, value))
         tbody.innerHTML = `
           <tr>
-            <td colspan="35" style="text-align: center; color: var(--text-muted);">
+            <td colspan="${filamentColumnCount}" style="text-align: center; color: var(--text-muted);">
               ${hasFilters ? t('filaments.noResults') : t('filaments.noFilaments')} ${hasFilters || compactPicker ? '' : `<a href="${createFilamentHref}" style="color: var(--accent);">${t('filaments.addOne')}</a>.`}
             </td>
           </tr>
@@ -718,7 +742,7 @@ const { compactPicker = false } = Astro.props
         const gid = `group-${groupIdx}`
         html += `
           <tr data-group="${gid}" style="background: var(--group-header-bg); font-weight: 600; cursor: pointer; user-select: none; border-left: 3px solid var(--group-header-border);" onmouseenter="this.style.background='var(--group-header-bg-hover)'" onmouseleave="this.style.background='var(--group-header-bg)'">
-            <td colspan="35" style="padding: 10px 12px; color: var(--text);">
+            <td colspan="${filamentColumnCount}" style="padding: 10px 12px; color: var(--text);">
               <span data-toggle="${gid}" style="display: inline-block;">&#9660; ${escapeHtml(group.label)}</span>
               <span style="margin-left: 12px; font-weight: 400; color: var(--text-muted); font-size: 0.85rem;">${t('filaments.filamentsInGroup', { count: group.filaments.length })}</span>
             </td>
@@ -957,7 +981,11 @@ const { compactPicker = false } = Astro.props
     })
     
     // ── Column Visibility ──────────────────────────────────────────────
-    const fdbCanContribute = !compactPicker && !selectForSpool && (await loadContribContext().catch(() => null))?.canContribute === true
+    const fdbCanContribute = showRowActions && (await loadContribContext().catch(() => null))?.canContribute === true
+    const listUser = showRowActions ? await getMe().catch(() => null) : null
+    const canEditFilament = !!listUser && hasPermission(listUser, 'filaments:update')
+    const canDeleteFilament = !!listUser && hasPermission(listUser, 'filaments:delete')
+    const actionColumn = showRowActions ? ['actions'] : []
     const filColumnGroups: ColumnGroup[] = [
       {
         heading: t('common.columnsStandard'),
@@ -968,6 +996,7 @@ const { compactPicker = false } = Astro.props
           { key: 'colors', label: t('filaments.colors') },
           { key: 'diameter', label: t('filaments.diameter') },
           { key: 'spools', label: t('filaments.spools') },
+          ...actionColumn.map(key => ({ key, label: t('common.actions') })),
           { key: 'fdb_link', label: t('filaments.colFdbLink') },
           ...(fdbCanContribute ? [{ key: 'fdb_contrib', label: t('filaments.colFdbContrib') }] : []),
         ],
@@ -1008,8 +1037,9 @@ const { compactPicker = false } = Astro.props
       signal: panelSignal,
       storageKey: `filaman-columns-${storageScope}`,
       defaultVisible: compactPicker ? ['manufacturer', 'type', 'colors', 'spools']
-        : ['manufacturer', 'logo', 'type', 'colors', 'diameter', 'spools'],
-      compactVisible: compactPicker ? ['type', 'colors'] : ['manufacturer', 'type', 'colors'],
+        : ['manufacturer', 'logo', 'type', 'colors', 'diameter', 'spools', ...actionColumn],
+      compactVisible: compactPicker ? ['type', 'colors'] : ['manufacturer', 'type', 'colors', ...actionColumn],
+      newDefaultColumn: showRowActions ? 'actions' : undefined,
       groups: filColumnGroups,
       btnId: 'btn-columns',
       dropdownId: 'columns-dropdown',
@@ -1241,7 +1271,7 @@ const { compactPicker = false } = Astro.props
     function invalidatePickerRows() {
       filamentList.pause()
       document.getElementById('filaments-table')!.innerHTML =
-        `<tr><td colspan="35" style="text-align: center;">${t('common.loading')}</td></tr>`
+        `<tr><td colspan="${filamentColumnCount}" style="text-align: center;">${t('common.loading')}</td></tr>`
       updateBulkBar()
     }
 
@@ -1345,11 +1375,17 @@ const { compactPicker = false } = Astro.props
         const context = await loadContribContext()
         if (!context.pluginActive) return false
         const items = await fetchContributionsFresh('filament')
+        if (panelSignal.aborted) return false
         filamentContribEntries.clear()
         for (const entry of items) filamentContribEntries.set(entry.local_id, entry)
+        filamentContribReady = true
         document.querySelectorAll<HTMLElement>('tr[data-filament-row]').forEach(row => {
+          const id = Number(row.dataset.filamentRow)
           const cell = row.querySelector('.col-fdb_contrib')
-          if (cell) cell.innerHTML = fdbContribCell(filamentContribEntries.get(Number(row.dataset.filamentRow)))
+          if (cell) cell.innerHTML = fdbContribCell(filamentContribEntries.get(id))
+          const action = row.querySelector('[data-filament-fdb-action]')
+          const filament = filamentList.get(id)
+          if (action && filament) action.innerHTML = filamentSendAction(filament)
         })
         if (columnFilters.fdb_contrib) applyFiltersAndRender()
         return true
@@ -1396,9 +1432,17 @@ const { compactPicker = false } = Astro.props
       window.location.href = `/filaments/print?ids=${ids}`
     })
 
-    // Delete
-    document.getElementById('bulk-btn-delete')?.addEventListener('click', async () => {
-      const count = selectedFilamentIds.size
+    document.getElementById('filaments-table')?.addEventListener('click', event => {
+      const button = (event.target as Element).closest<HTMLButtonElement>('button.btn-delete, button.btn-fdb-send')
+      if (!button) return
+      const id = Number(button.dataset.id)
+      if (button.matches('.btn-delete')) void deleteFilaments([id])
+      else void openContributeDialog({ type: 'filament', localId: id, onDone: () => void reloadAfterFdbChange() })
+    }, { signal: panelSignal })
+    document.getElementById('bulk-btn-delete')?.addEventListener('click', () => void deleteFilaments([...selectedFilamentIds]))
+
+    async function deleteFilaments(ids: number[]) {
+      const count = ids.length
       if (count === 0) return
       const result = await dialogWindow.__fmConfirm(
         t('filaments.bulkConfirmDelete', { count }),
@@ -1415,21 +1459,31 @@ const { compactPicker = false } = Astro.props
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': getCsrfToken() },
           credentials: 'include',
-          body: JSON.stringify({ filament_ids: [...selectedFilamentIds], force: result.checked }),
+          body: JSON.stringify({ filament_ids: ids, force: result.checked }),
           signal: getAbortSignal(),
         })
         if (!res.ok) throw new Error('API error')
+        const { count: deleted } = await res.json() as { count: number }
         if (panelSignal.aborted) return
-        await dialogWindow.__fmSuccess(t('filaments.bulkDeleteSuccess', { count }))
+        const skipped = count - deleted
+        if (skipped > 0) {
+          await dialogWindow.__fmAlert(t('filaments.bulkDeleteIncomplete', { count: deleted, skipped }))
+        } else {
+          await dialogWindow.__fmSuccess(t('filaments.bulkDeleteSuccess', { count: deleted }))
+        }
         if (panelSignal.aborted) return
-        selectedFilamentIds.clear()
-        selectedPickerFilaments.clear()
+        if (deleted > 0) {
+          for (const id of ids) {
+            selectedFilamentIds.delete(id)
+            selectedPickerFilaments.delete(id)
+          }
+        }
         updateBulkBar()
         loadFilaments()
       } catch {
         if (!panelSignal.aborted) dialogWindow.__fmAlert(t('filaments.bulkError'))
       }
-    })
+    }
 
     // Set Price
     document.getElementById('bulk-btn-price')?.addEventListener('click', async () => {

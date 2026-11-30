@@ -25,7 +25,9 @@ async def spool_event_text_normalizer(db):
     return func.filaman_lower
 
 
-def spool_event_filter_conditions(raw, columns, timezone_name="UTC", lower=func.lower):
+def spool_event_filter_conditions(
+    raw, columns, timezone_name="UTC", lower=func.lower, *, detail="Invalid Spool Log column filters"
+):
     if not raw:
         return []
     try:
@@ -139,6 +141,4 @@ def spool_event_filter_conditions(raw, columns, timezone_name="UTC", lower=func.
         RecursionError,
         ZoneInfoNotFoundError,
     ):
-        raise HTTPException(
-            status_code=422, detail="Invalid Spool Log column filters"
-        ) from None
+        raise HTTPException(status_code=422, detail=detail) from None

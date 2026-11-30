@@ -363,7 +363,7 @@ import InventoryFilterReset from '../../components/InventoryFilterReset.astro'
       const mode = rowSendMode('manufacturer', mf.custom_fields, fdbStatuses.get(mf.id), linkIssues.get(mf.id), protectionOf('manufacturer', mf))
       if (!mode) return ''
       if (needsSendableCheck(mf) && sendableCache.get(mf.id) !== true) return ''
-      return `<button type="button" class="fm-btn fm-btn-fdb fm-btn-sm btn-fdb-send" data-id="${mf.id}">${escapeHtml(sendButtonLabel(mode))}</button>`
+      return tableAction('fdb-send', { id: mf.id }, { title: sendButtonLabel(mode) })
     }
     function insertSendButton(mf: ManufacturerRow) {
       const actions = document.querySelector<HTMLElement>(`tr[data-manufacturer-id="${mf.id}"] .fm-row-actions`)

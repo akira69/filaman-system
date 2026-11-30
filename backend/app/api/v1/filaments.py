@@ -5,7 +5,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.api.deps import DBSession, PrincipalDep, RequirePermission
@@ -619,6 +619,7 @@ async def list_colors(
     principal: PrincipalDep,
     page: int = Query(1, ge=1),
     page_size: int = Query(50, ge=1, le=200),
+    include_inventory_counts: bool = Query(False),
 ):
     # Select colors with usage count
     # Note: FilamentColor links Color to Filament
@@ -634,11 +635,28 @@ async def list_colors(
     result = await db.execute(query)
     rows = result.all()
 
+    inventory_counts = {}
+    if include_inventory_counts and rows:
+        counts_result = await db.execute(
+            select(
+                FilamentColor.color_id,
+                func.count(func.distinct(FilamentColor.filament_id)),
+                func.count(func.distinct(case((SpoolStatus.key != "archived", Spool.id)))),
+            )
+            .outerjoin(Spool, Spool.filament_id == FilamentColor.filament_id)
+            .outerjoin(SpoolStatus, SpoolStatus.id == Spool.status_id)
+            .where(FilamentColor.color_id.in_([color.id for color, _ in rows]))
+            .group_by(FilamentColor.color_id)
+        )
+        inventory_counts = {color_id: (filaments, spools) for color_id, filaments, spools in counts_result}
+
     items = []
     for color, usage_count in rows:
         # Convert to dict to include usage_count in the response model validation
         color_dict = {**color.__dict__}
         color_dict["usage_count"] = usage_count
+        if include_inventory_counts:
+            color_dict["filament_count"], color_dict["spool_count"] = inventory_counts.get(color.id, (0, 0))
         items.append(ColorResponse.model_validate(color_dict))
 
     count_result = await db.execute(select(func.count()).select_from(Color))

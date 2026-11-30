@@ -1,25 +1,34 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs'
 import { transpileModule } from 'typescript'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
+import { astroPageFunction } from '../../tests/helpers/astro-script'
 import { escapeHtml, formatNumericRange, getExtraFieldColumnValue, renderExtraFieldColumn } from './extra-fields'
 import { toColorSwatchBackground } from './colors'
 import { formatPrice } from './format'
 import { columnClassName } from './column-key'
-import { fdbContribCell, fdbLinkCell, protectionOf } from './filamentdb-contrib'
+import { fdbContribCell, fdbLinkCell, isFdbLinked, protectionOf, rowSendMode, sendButtonLabel } from './filamentdb-contrib'
+import { tableAction } from './table-actions'
 
 const source = readFileSync('src/pages/filaments/index.astro', 'utf8')
 const script = source.slice(source.indexOf('    function renderColorDots'), source.indexOf('    function setupHeaderFilters'))
-const render = new Function('escapeHtml', 'formatNumericRange', 'toColorSwatchBackground', 'formatPrice', 'getExtraFieldColumnValue', 'renderExtraFieldColumn', 'columnClassName', 'fdbLinkCell', 'fdbContribCell', 'protectionOf', `
+const render = new Function('escapeHtml', 'formatNumericRange', 'toColorSwatchBackground', 'formatPrice', 'getExtraFieldColumnValue', 'renderExtraFieldColumn', 'columnClassName', 'fdbLinkCell', 'fdbContribCell', 'protectionOf', 'isFdbLinked', 'rowSendMode', 'sendButtonLabel', 'tableAction', `
   const selectedFilamentIds = new Set(), filamentContribEntries = new Map(), filamentLinkIssues = new Map(), getCurrency = () => 'EUR', t = () => '';
   const compactPicker = false, selectForSpool = false, createFilamentHref = '/filaments/new', updateBulkBar = () => {};
+  const showRowActions = true, filamentColumnCount = 36, canEditFilament = false, canDeleteFilament = false, filamentContribReady = true;
+  let fdbCanContribute = false;
   const filamentExtraFields = [{ key: 'notes', label: 'Notes', field_type: 'text' }];
   const filReorder = { applyOrder() {} }, filResize = { refreshColumns() {} };
   ${transpileModule(script, {}).outputText}
-  return { renderFilaments, renderGroupedFilaments, filamentContribEntries };
-`)(escapeHtml, formatNumericRange, toColorSwatchBackground, formatPrice, getExtraFieldColumnValue, renderExtraFieldColumn, columnClassName, fdbLinkCell, fdbContribCell, protectionOf)
+  const setCanContribute = value => { fdbCanContribute = value };
+  return { renderFilaments, renderGroupedFilaments, filamentContribEntries, setCanContribute };
+`)(escapeHtml, formatNumericRange, toColorSwatchBackground, formatPrice, getExtraFieldColumnValue, renderExtraFieldColumn, columnClassName, fdbLinkCell, fdbContribCell, protectionOf, isFdbLinked, rowSendMode, sendButtonLabel, tableAction)
 
-afterEach(() => { document.body.innerHTML = '' })
+afterEach(() => {
+  document.body.innerHTML = ''
+  render.filamentContribEntries.clear()
+  render.setCanContribute(false)
+})
 
 it.each(['renderFilaments', 'renderGroupedFilaments'])('%s renders stored text without interpreting markup', mode => {
   document.body.innerHTML = '<table><tbody id="filaments-table"></tbody></table>'
@@ -68,4 +77,46 @@ it('shows the contribution status in its own column, not next to the designation
   expect(rows[0].querySelector('.col-designation .fdb-status')).toBeNull()
   expect(rows[0].querySelector('.col-fdb_contrib [data-fdb-status]')?.getAttribute('data-fdb-status')).toBe('pending')
   expect(rows[1].querySelector('.col-fdb_contrib [data-fdb-submitted="false"]')).not.toBeNull()
+})
+
+it('offers a row update only when a linked filament has a known change', () => {
+  document.body.innerHTML = '<table><tbody id="filaments-table"></tbody></table>'
+  render.setCanContribute(true)
+  render.filamentContribEntries.set(2, { status: 'linked', changed: true })
+  const filament = { designation: 'PLA', material_type: 'PLA', colors: [] }
+  render.renderFilaments([
+    { ...filament, id: 1, custom_fields: { filamentdb_id: 101 } },
+    { ...filament, id: 2, custom_fields: { filamentdb_id: 102 } },
+    { ...filament, id: 3 },
+  ])
+  expect(document.querySelector('[data-filament-row="1"] .btn-fdb-send')).toBeNull()
+  expect(document.querySelector('[data-filament-row="2"] .btn-fdb-send')?.getAttribute('aria-label')).toBe(sendButtonLabel('update'))
+  expect(document.querySelector('[data-filament-row="3"] .btn-fdb-send')?.getAttribute('aria-label')).toBe(sendButtonLabel('send'))
+})
+
+it.each([[0, 1], [1, 2], [2, 2]])('reports the API deletion count %i for %i requested filaments', async (deleted, requested) => {
+  const ids = Array.from({ length: requested }, (_, index) => index + 1)
+  const fetch = vi.fn(async () => ({ ok: true, json: async () => ({ success: true, count: deleted }) }))
+  const alert = vi.fn()
+  const success = vi.fn()
+  const run = new Function('fetch', 'dialogWindow', 't', `
+    const getCsrfToken = () => '', getAbortSignal = () => undefined, panelSignal = { aborted: false };
+    const updateBulkBar = () => {}, loadFilaments = () => {};
+    const selectedFilamentIds = new Set(), selectedPickerFilaments = new Map();
+    ${astroPageFunction('filaments/index', 'deleteFilaments')}
+    return deleteFilaments;
+  `)(fetch, { __fmConfirm: async () => ({ confirmed: true, checked: false }), __fmAlert: alert, __fmSuccess: success },
+    (key: string, values: Record<string, number> = {}) => [key, values.count, values.skipped])
+  await run(ids)
+
+  expect(fetch).toHaveBeenCalledWith('/api/v1/filaments/bulk', expect.objectContaining({
+    method: 'DELETE', body: JSON.stringify({ filament_ids: ids, force: false }),
+  }))
+  if (deleted === requested) {
+    expect(success).toHaveBeenCalledWith(['filaments.bulkDeleteSuccess', deleted, undefined])
+    expect(alert).not.toHaveBeenCalled()
+  } else {
+    expect(alert).toHaveBeenCalledWith(['filaments.bulkDeleteIncomplete', deleted, requested - deleted])
+    expect(success).not.toHaveBeenCalled()
+  }
 })

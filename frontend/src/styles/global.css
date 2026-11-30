@@ -2983,6 +2983,11 @@ html.sidebar-collapsed .fm-logo-text {
 .detail-quick-action-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .detail-quick-action-buttons .fm-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
 .detail-quick-actions:not(#actions-section) .detail-quick-action-buttons { grid-template-columns: repeat(2, minmax(0, 220px)); }
+#fdb-filament-contrib { display: contents; }
+#fdb-filament-contrib > button { color: color-mix(in srgb, var(--fdb) 45%, var(--text)); }
+@media (min-width: 641px) {
+  .detail-quick-actions:not(#actions-section) .detail-quick-action-buttons:has(#fdb-filament-contrib > button) { grid-template-columns: repeat(3, minmax(0, 220px)); }
+}
 .spool-filament-panel { margin-top: 28px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-elevated); box-shadow: var(--shadow-sm); }
 .filament-spool-panel #price-history-section { margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--border); }
 .filament-spool-panel #price-history-section h2 { margin: 0 0 12px; font-size: 1rem; }
@@ -3132,6 +3137,7 @@ html.sidebar-collapsed .fm-logo-text {
   .filament-hero-title-row .filament-hero-logo { grid-area: 1 / 2; }
   .detail-page-actions { justify-content: flex-start; }
   .detail-quick-actions:not(#actions-section) .detail-quick-action-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #fdb-filament-contrib > button { grid-column: 1 / -1; }
   .spools-heading { align-items: flex-start; flex-direction: column; }
   .spool-totals { justify-content: flex-start; }
 }
@@ -3187,6 +3193,9 @@ html.sidebar-collapsed .fm-logo-text {
 .fm-settings-link:hover { border-color: var(--accent); }
 .fm-settings-row:has(> .fm-toggle) > .fm-field-hint:first-child { grid-column: auto; }
 .fm-compact-form #config-fields { display: grid; gap: var(--field-gap); }
+.fm-list-contained { max-width: var(--content-max-width); }
+.fm-table .col-actions { text-align: end; width: 1%; }
+[data-filament-fdb-action] { display: contents; }
 .fm-row-actions { display: inline-flex; vertical-align: middle; align-items: center; gap: 4px; white-space: nowrap; }
 .fm-row-actions .fm-btn-sm { padding: 2px 9px; font-size: .72rem; line-height: 1.5; min-height: 0; height: auto; white-space: nowrap; }
 @media (pointer: coarse) { .fm-row-actions .fm-btn-sm { min-height: 32px; } }
@@ -3195,6 +3204,9 @@ html.sidebar-collapsed .fm-logo-text {
 .fm-row-action:hover:not(:disabled) { color: var(--text); }
 .fm-row-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fm-row-action-danger, .fm-row-action-danger:hover:not(:disabled) { color: var(--error-text); }
+.fm-row-action.btn-fdb-send { color: color-mix(in srgb, var(--fdb) 60%, var(--text)); }
+.fm-row-action.btn-fdb-send:hover { background: color-mix(in srgb, var(--fdb) 16%, transparent); }
+.fm-row-action[data-tagged] { color: var(--success-text); }
 .fm-row-action:disabled { cursor: not-allowed; opacity: .45; }
 
 .fm-settings-row:has(> .fm-toggle), .fm-settings-row:has(> .fm-settings-number) { grid-template-columns: minmax(0, 1fr) auto; }

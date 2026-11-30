@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -149,6 +150,27 @@ async def test_date_bounds_inclusive_and_undated(auth_client, db_session):
 
 
 @pytest.mark.asyncio
+async def test_typed_archive_filters_cover_rows_groups_and_summary(auth_client, db_session):
+    client, _ = auth_client
+    basic = await _filament(db_session, designation="Standard")
+    silk = await _filament(db_session, designation="Silk PLA")
+    await _spool(db_session, basic, archived_at=_dt(2026, 2, 3), consumed=[10])
+    await _spool(db_session, silk, archived_at=_dt(2026, 2, 3), consumed=[10])
+    await _spool(db_session, silk, archived_at=_dt(2026, 2, 3), consumed=[20])
+    await _spool(db_session, silk, archived_at=_dt(2026, 3, 3), consumed=[100])
+    dated = {
+        "filament": {"type": "text", "operator": "startsWith", "value": "silk"},
+        "archived_at": {"type": "date", "operator": "on", "value": "2026-02-03"},
+    }
+    await db_session.commit()
+
+    data = await _get(client, page_size=1, filters=json.dumps(dated), group_by="filament")
+    assert len(data["items"]) == 1 and data["total"] == 2
+    assert data["summary"]["consumed_weight_g"] == 30
+    assert [(group["key"], group["spool_count"]) for group in data["groups"]] == [(str(silk.id), 2)]
+
+
+@pytest.mark.asyncio
 async def test_year_filter_and_year_groups(auth_client, db_session):
     client, _ = auth_client
     f = await _filament(db_session)
@@ -160,6 +182,9 @@ async def test_year_filter_and_year_groups(auth_client, db_session):
 
     assert {i["id"] for i in (await _get(client, year=2026))["items"]} == {b.id, c.id}
     assert {i["id"] for i in (await _get(client, year=2025))["items"]} == {a.id}
+    local_date = json.dumps({"archived_at": {"type": "date", "operator": "on", "value": "2025-12-31"}})
+    local = await _get(client, filters=local_date, timezone_name="America/Chicago")
+    assert {i["id"] for i in local["items"]} == {a.id, b.id}
     assert [i["id"] for i in (await _get(client, year="unknown"))["items"]] == [u.id]
     assert (await client.get(URL, params={"year": "abc"})).status_code == 422
 

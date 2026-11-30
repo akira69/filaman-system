@@ -54,7 +54,7 @@ export type HeaderFilterDefinition = {
   groupControlId?: string
   options?: HeaderFilterOption[]
   initialValue?: ColumnFilterValue
-  presets?: { label: string; value: ColumnFilterValue }[]
+  presets?: { label: string; value: ColumnFilterValue }[] | (() => { label: string; value: ColumnFilterValue }[])
   onApply: (value: ColumnFilterValue) => void
 }
 
@@ -1019,22 +1019,29 @@ export function initHeaderColumnFilters(
     const { actions, applyFilter } = createFilterActions(state, close, parentState
       ? { showApply: false, clearLabel: t('filters.clearFilter', { label: def.label }) }
       : undefined)
-    if (def.presets?.length) {
+    let refreshPresets = () => {}
+    if (def.presets) {
       const shortcuts = document.createElement('div')
       shortcuts.className = 'fm-header-filter-presets'
-      for (const preset of def.presets) {
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.className = 'fm-btn fm-btn-outline'
-        button.setAttribute('data-filter-preset', '')
-        button.textContent = preset.label
-        button.addEventListener('click', () => {
-          state.working = cloneFilter(preset.value)
-          syncControls(state)
-          applyFilter()
-        }, { signal })
-        shortcuts.appendChild(button)
+      function renderPresets(presets: { label: string; value: ColumnFilterValue }[]) {
+        shortcuts.replaceChildren(...presets.map(preset => {
+          const button = document.createElement('button')
+          button.type = 'button'
+          button.className = 'fm-btn fm-btn-outline'
+          button.setAttribute('data-filter-preset', '')
+          button.textContent = preset.label
+          button.addEventListener('click', () => {
+            state.working = cloneFilter(preset.value)
+            syncControls(state)
+            applyFilter()
+          })
+          return button
+        }))
+        shortcuts.hidden = presets.length === 0
       }
+      const presets = def.presets
+      if (typeof presets === 'function') refreshPresets = () => renderPresets(presets())
+      else renderPresets(presets)
       panel.prepend(shortcuts)
     }
     if (def.multiDisplay === 'colors') appendColorGridToggle(actions, state)
@@ -1095,6 +1102,7 @@ export function initHeaderColumnFilters(
         return
       }
       openPanels.forEach(closePanel)
+      refreshPresets()
       openFilterPanel(state)
       openPanels.add(panel)
     })

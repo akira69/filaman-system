@@ -146,6 +146,8 @@ class ColorResponse(BaseModel):
     hex_code: str
     custom_fields: dict[str, Any] | None = None
     usage_count: int = 0
+    filament_count: int | None = Field(None, exclude_if=lambda value: value is None)
+    spool_count: int | None = Field(None, exclude_if=lambda value: value is None)
 
     class Config:
         from_attributes = True

@@ -614,9 +614,11 @@ export async function openContributeDialog(options: ContributeDialogOptions): Pr
  * Knopf + Status an einem Objekt. Der Knopf erscheint nur, wenn Plugin, Token
  * und Recht passen; fehlt nur der Token, kommt die Hinweisbox.
  */
-export async function mountContributeControl(host: HTMLElement, type: ContribType, localId: number, options: { showNotice?: boolean; linkIssue?: LinkIssue | null; linked?: boolean; protected?: boolean } = {}): Promise<void> {
+export async function mountContributeControl(host: HTMLElement, type: ContribType, localId: number, options: { showNotice?: boolean; linkIssue?: LinkIssue | null; linked?: boolean; protected?: boolean; statusHost?: HTMLElement } = {}): Promise<void> {
   const context = await loadContribContext()
+  const { statusHost } = options
   host.innerHTML = ''
+  statusHost?.replaceChildren()
   if (context.needsToken && options.showNotice) {
     host.innerHTML = noTokenNoticeHtml()
     return
@@ -632,7 +634,9 @@ export async function mountContributeControl(host: HTMLElement, type: ContribTyp
   mountSeq.tokens.set(host, token)
   const stale = () => mountSeq.tokens.get(host) !== token || !host.isConnected
   const render = (withButton: boolean) => {
-    host.innerHTML = `${entry ? statusBadge(entry) : ''}${withButton && mode ? `<button type="button" class="fm-btn fm-btn-fdb fm-btn-sm" data-fdb-send>${escapeHtml(sendButtonLabel(mode))}</button>` : ''}`
+    const status = entry ? statusBadge(entry) : ''
+    if (statusHost) statusHost.innerHTML = status
+    host.innerHTML = `${statusHost ? '' : status}${withButton && mode ? `<button type="button" class="fm-btn fm-btn-fdb fm-btn-sm" data-fdb-send>${escapeHtml(sendButtonLabel(mode))}</button>` : ''}`
     host.querySelector('[data-fdb-send]')?.addEventListener('click', () => {
       void openContributeDialog({ type, localId, onDone: () => void mountContributeControl(host, type, localId, options) })
     })

@@ -19,7 +19,7 @@
  *   reorder.refreshColumns()
  */
 
-import { getColKey } from './column-key'
+import { getReorderableColKey as getColKey } from './column-key'
 
 // ── Types ──────────────────────────────────────────────────────────
 

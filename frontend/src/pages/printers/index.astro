@@ -4,6 +4,7 @@ import Layout from '../../layouts/Layout.astro'
 ---
 
 <Layout panel="printers" title="FilaMan - Printers">
+  <div class="fm-list-contained">
   <div class="fm-list-toolbar">
     <div class="fm-help-row" data-mobile-help-slot><h1 data-i18n="printers.title">Printers</h1></div>
     <div class="fm-list-controls" data-help-slot>
@@ -25,10 +26,10 @@ import Layout from '../../layouts/Layout.astro'
   </div>
   
   <div class="fm-card" style="padding: 0;">
-    <table class="fm-table fm-admin-table">
+    <table class="fm-table fm-admin-table" style="min-width: 36rem;">
       <thead>
         <tr>
-          <th data-i18n="printers.name">Name</th>
+          <th style="min-width: 8rem;" data-i18n="printers.name">Name</th>
           <th data-i18n="printers.driver">Driver</th>
           <th data-i18n="common.status">Status</th>
           <th data-i18n="common.online">Online</th>
@@ -42,6 +43,7 @@ import Layout from '../../layouts/Layout.astro'
         </tr>
       </tbody>
     </table>
+  </div>
   </div>
   
   <FormDialog id="modal-container" handbook="printerAdd" titleId="modal-title" titleKey="printers.addPrinter" title="Add Printer" >
@@ -257,15 +259,15 @@ import Layout from '../../layouts/Layout.astro'
         <tr style="cursor: pointer;" onclick="window.location='/printers/${p.id}'">
           <td style="padding: 12px; font-weight: 500;">${escapeHtml(p.name)}</td>
           <td style="padding: 12px;">
-            <span style="padding: 2px 8px; font-size: 0.75rem; border-radius: 999px; background: var(--bg-soft); color: var(--text-muted);">${escapeHtml(p.driver_key)}</span>
+            <span style="padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; border-radius: 999px; background: var(--bg-soft); color: var(--text-muted);">${escapeHtml(p.driver_key)}</span>
           </td>
           <td style="padding: 12px;">
-            <span style="padding: 2px 8px; font-size: 0.75rem; border-radius: 999px; background: var(--bg-soft); color: ${p.is_active ? 'var(--accent-2)' : 'var(--error-text)'};">
+            <span style="padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; border-radius: 999px; background: var(--bg-soft); color: ${p.is_active ? 'var(--accent-2)' : 'var(--error-text)'};">
               ${p.is_active ? t('common.active') : t('common.inactive')}
             </span>
           </td>
           <td style="padding: 12px;">
-            <span id="online-badge-${p.id}" style="padding: 2px 8px; font-size: 0.75rem; border-radius: 999px; background: var(--bg-soft); color: var(--text-muted);">—</span>
+            <span id="online-badge-${p.id}" style="padding: 2px 8px; font-size: 0.75rem; white-space: nowrap; border-radius: 999px; background: var(--bg-soft); color: var(--text-muted);">—</span>
           </td>
           <td style="padding: 12px;">
             <span id="slots-info-${p.id}" style="font-size: 0.8rem;">${renderSlotTags(p.custom_fields?.slot_summary)}</span>

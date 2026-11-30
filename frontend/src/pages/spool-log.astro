@@ -98,10 +98,12 @@ import InventoryLoadMore from '../components/InventoryLoadMore.astro'
       const params = new URLSearchParams({ sort_by: sortKey, sort_order: sortDirection, include_filament_name: 'true' })
       const search = (document.getElementById('filter-search') as HTMLInputElement).value.trim()
       if (search) params.set('search', search)
-      if (Object.keys(columnFilters).length) {
-        params.set('filters', JSON.stringify(columnFilters))
+      const { colors, ...typedFilters } = columnFilters
+      if (Object.keys(typedFilters).length) {
+        params.set('filters', JSON.stringify(typedFilters))
         params.set('timezone_name', Intl.DateTimeFormat().resolvedOptions().timeZone)
       }
+      if (colors) params.set('color_filter', JSON.stringify(colors))
       try {
         await list.load(inventoryApiPages<LogEvent>('/api/v1/spools/all-events', params), reset)
       } catch (error) {
@@ -189,6 +191,11 @@ import InventoryLoadMore from '../components/InventoryLoadMore.astro'
       updateFilterReset()
       void loadEvents(true)
     }
+    function applyColumnFilter(key: string, value: ColumnFilterValue) {
+      if (isColumnFilterActive(value)) columnFilters[key] = value
+      else delete columnFilters[key]
+      applyFilters()
+    }
     const definitions: HeaderFilterDefinition[] = [
       ['spool', 'spoolLog.spool', 'col-spool-id', 'number'],
       ['filament', 'spools.filament', 'col-filament', 'text'],
@@ -203,16 +210,20 @@ import InventoryLoadMore from '../components/InventoryLoadMore.astro'
     ].map(([key, label, column, type]) => ({
       key, label: t(label), columnSelector: `th.${column}`, type: type as 'text' | 'number' | 'date',
       initialValue: columnFilters[key],
-      onApply(value: ColumnFilterValue) {
-        if (isColumnFilterActive(value)) columnFilters[key] = value
-        else delete columnFilters[key]
-        applyFilters()
-      },
+      onApply: (value: ColumnFilterValue) => applyColumnFilter(key, value),
     }))
     const columns = definitions.filter(definition => definition.key !== 'spool').map(({ columnSelector, label }) => ({
       key: columnSelector.slice('th.col-'.length), label,
     }))
-    const headerFilters = initHeaderColumnFilters(table, definitions, panelSignal)
+    const headerFilters = initHeaderColumnFilters(table, [...definitions, {
+      key: 'colors',
+      label: t('filters.colorFilter'),
+      columnSelector: 'th.col-mfr-color',
+      type: 'color',
+      disclosureOf: 'mfr_color',
+      initialValue: columnFilters.colors,
+      onApply: value => applyColumnFilter('colors', value),
+    }], panelSignal)
     initColumnPicker({
       signal: panelSignal, storageKey: 'filaman-columns-spool-log',
       defaultVisible: columns.map(({ key }) => key), compactVisible: ['filament', 'manufacturer', 'material', 'event-type', 'event-at'],

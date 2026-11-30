@@ -55,6 +55,7 @@ export interface ArchiveFilters {
   manufacturerIds: string[]
   materials: string[]
   colors?: ColumnFilterValue
+  columns?: Record<string, ColumnFilterValue>
   /** 'all' | 'this_year' | 'unknown' | 'custom' | 'year:2025' */
   period: string
   from: string
@@ -66,11 +67,12 @@ export const archiveSortKeys: ArchiveSortKey[] = ['archived_at', 'manufacturer',
 export const duplicateStorageKey = 'filaman_duplicate_spool'
 
 export function defaultArchiveFilters(): ArchiveFilters {
-  return { search: '', manufacturerIds: [], materials: [], colors: undefined, period: 'all', from: '', to: '', groupBy: '' }
+  return { search: '', manufacturerIds: [], materials: [], colors: undefined, columns: {}, period: 'all', from: '', to: '', groupBy: '' }
 }
 
 export function hasActiveArchiveFilters(f: ArchiveFilters): boolean {
-  return !!(f.search.trim() || f.manufacturerIds.length || f.materials.length || (f.colors && isColumnFilterActive(f.colors)) || f.period !== 'all' || f.groupBy)
+  return !!(f.search.trim() || f.manufacturerIds.length || f.materials.length || (f.colors && isColumnFilterActive(f.colors))
+    || Object.values(f.columns ?? {}).some(isColumnFilterActive) || f.period !== 'all' || f.groupBy)
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -124,6 +126,10 @@ export function buildArchiveParams(filters: ArchiveFilters, opts: ArchiveQueryOp
   colors.forEach((value, key) => params.append(key, value))
   const period = periodToParams(filters.period, filters.from, filters.to, today)
   for (const [key, value] of Object.entries(period)) if (value) params.set(key, value)
+  if (filters.columns && Object.keys(filters.columns).length) {
+    params.set('filters', JSON.stringify(filters.columns))
+    params.set('timezone_name', Intl.DateTimeFormat().resolvedOptions().timeZone)
+  }
   if (opts.withGroups !== false && filters.groupBy) params.set('group_by', filters.groupBy)
   return params
 }

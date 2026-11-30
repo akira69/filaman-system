@@ -53,11 +53,17 @@ it('sends search, numeric column filters and sorting to the API and renders even
   const apply = Array.from(panel.querySelectorAll('button')).find(button => button.textContent === i18n.t('filters.apply'))!
   apply.click()
   await vi.waitFor(() => expect(JSON.parse(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.get('filters')!)).toMatchObject({ weight: { type: 'number', value: '60.1' } }))
+  document.querySelector<HTMLButtonElement>('th.col-mfr-color .fm-header-filter-trigger')!.click()
+  document.querySelector<HTMLButtonElement>('.fm-header-filter-panel.open [data-color-preset="red"]')!.click()
+  await vi.waitFor(() => expect(JSON.parse(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.get('color_filter')!)).toMatchObject({
+    type: 'color', mode: 'color', hueFrom: 320, hueTo: 15,
+  }))
   document.querySelector<HTMLButtonElement>('th.col-weight .fm-header-sort-trigger')!.click()
   await vi.waitFor(() => expect(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.get('sort_by')).toBe('weight'))
   expect(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.get('sort_order')).toBe('asc')
   document.querySelector<HTMLButtonElement>('#filter-clear')!.click()
   await vi.waitFor(() => expect(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.has('filters')).toBe(false))
+  expect(calls.findLast(url => url.searchParams.get('page_size') === '50')!.searchParams.has('color_filter')).toBe(false)
   expect(search.value).toBe('')
 })
 
